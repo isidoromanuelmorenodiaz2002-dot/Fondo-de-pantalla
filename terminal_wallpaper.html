@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Terminal — Live Wallpaper</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=VT323&display=swap" rel="stylesheet">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  background: #0a0a0a;
+  overflow: hidden;
+  width: 100vw;
+  height: 100vh;
+  font-family: 'Share Tech Mono', monospace;
+}
+
+/* Fondo con scanlines */
+body::before {
+  content:'';
+  position:fixed;
+  inset:0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0,0,0,0.08) 2px,
+    rgba(0,0,0,0.08) 4px
+  );
+  pointer-events:none;
+  z-index:10;
+}
+
+/* Vignette */
+body::after {
+  content:'';
+  position:fixed;
+  inset:0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.75) 100%);
+  pointer-events:none;
+  z-index:11;
+}
+
+#desktop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 20px;
+}
+
+/* ── Ventana CMD ── */
+.cmd-window {
+  background: #0c0c0c;
+  border: 1px solid #1f1f1f;
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 1px #000,
+    0 20px 60px rgba(0,0,0,0.8),
+    0 0 40px rgba(0,255,70,0.03);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.cmd-window.main {
+  width: min(780px, 90vw);
+  height: min(520px, 70vh);
+}
+
+.cmd-window.side {
+  width: min(340px, 38vw);
+  height: min(240px, 32vh);
+}
+
+.cmd-window.side2 {
+  width: min(340px, 38vw);
+  height: min(260px, 34vh);
+}
+
+/* Titlebar */
+.titlebar {
+  background: linear-gradient(180deg, #1e1e1e 0%, #161616 100%);
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  border-bottom: 1px solid #111;
+  user-select: none;
+}
+
+.win-btns { display:flex; gap:6px; }
+.wb {
+  width: 12px; height: 12px; border-radius: 50%;
+  cursor: default;
+}
+.wb.close  { background:#ff5f57; box-shadow:0 0 4px #ff5f5788; }
+.wb.min    { background:#ffbd2e; box-shadow:0 0 4px #ffbd2e88; }
+.wb.max    { background:#28ca41; box-shadow:0 0 4px #28ca4188; }
+
+.title-text {
+  flex:1;
+  text-align: center;
+  color: #666;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  font-family: 'Share Tech Mono', monospace;
+}
+
+/* Terminal body */
+.term-body {
+  flex: 1;
+  overflow: hidden;
+  padding: 12px 14px;
+  position: relative;
+  background:
+    radial-gradient(ellipse at 30% 20%, rgba(0,255,70,0.015) 0%, transparent 60%),
+    #0c0c0c;
+}
+
+.term-body.blue-theme {
+  background:
+    radial-gradient(ellipse at 70% 30%, rgba(0,120,255,0.02) 0%, transparent 60%),
+    #080c10;
+}
+.term-body.red-theme {
+  background:
+    radial-gradient(ellipse at 50% 50%, rgba(255,30,30,0.02) 0%, transparent 60%),
+    #0c0808;
+}
+
+#output, #output2, #output3 {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #00c853;
+  white-space: pre-wrap;
+  word-break: break-all;
+  height: 100%;
+  overflow: hidden;
+}
+
+#output2 { color: #2196f3; font-size:12px; }
+#output3 { color: #ff5252; font-size:12px; }
+
+/* Cursor parpadeante */
+.cursor {
+  display: inline-block;
+  width: 8px;
+  height: 14px;
+  background: #00c853;
+  vertical-align: middle;
+  margin-left: 1px;
+  animation: blink 1s step-end infinite;
+}
+.cursor.blue { background:#2196f3; }
+.cursor.red  { background:#ff5252; }
+
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+/* Phosphor glow en texto */
+#output  { text-shadow: 0 0 8px rgba(0,200,80,0.4); }
+#output2 { text-shadow: 0 0 8px rgba(33,150,243,0.4); }
+#output3 { text-shadow: 0 0 8px rgba(255,82,82,0.4); }
+
+/* Layout de ventanas */
+#desktop {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.row { display:flex; gap:16px; align-items:flex-start; }
+
+/* Barra de estado inferior */
+#statusbar {
+  position: fixed;
+  bottom: 0; left: 0; right: 0;
+  height: 24px;
+  background: #0d1117;
+  border-top: 1px solid #1a2030;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  gap: 24px;
+  z-index: 20;
+}
+.sbar-item {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: #3a5a3a;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sbar-item.active { color: #00c853; }
+.sbar-item.warn   { color: #ffbd2e; }
+.sbar-item.err    { color: #ff5252; }
+.sbar-dot { width:6px; height:6px; border-radius:50%; background:currentColor; animation:blink 2s ease infinite; }
+
+/* Matrix rain de fondo (muy sutil) */
+#matrix-bg {
+  position: fixed;
+  inset: 0;
+  opacity: 0.04;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.cmd-window { position: relative; z-index: 2; }
+</style>
+</head>
+<body>
+
+<canvas id="matrix-bg"></canvas>
+
+<div id="desktop">
+  <!-- Ventana principal -->
+  <div class="row">
+    <div class="cmd-window main">
+      <div class="titlebar">
+        <div class="win-btns">
+          <div class="wb close"></div>
+          <div class="wb min"></div>
+          <div class="wb max"></div>
+        </div>
+        <div class="title-text">C:\Windows\System32\cmd.exe</div>
+      </div>
+      <div class="term-body">
+        <div id="output"></div><span class="cursor" id="cur1"></span>
+      </div>
+    </div>
+
+    <!-- Columna lateral -->
+    <div style="display:flex;flex-direction:column;gap:16px;">
+      <div class="cmd-window side">
+        <div class="titlebar">
+          <div class="win-btns">
+            <div class="wb close"></div>
+            <div class="wb min"></div>
+            <div class="wb max"></div>
+          </div>
+          <div class="title-text">PowerShell 7.4.0</div>
+        </div>
+        <div class="term-body blue-theme">
+          <div id="output2"></div><span class="cursor blue" id="cur2"></span>
+        </div>
+      </div>
+
+      <div class="cmd-window side2">
+        <div class="titlebar">
+          <div class="win-btns">
+            <div class="wb close"></div>
+            <div class="wb min"></div>
+            <div class="wb max"></div>
+          </div>
+          <div class="title-text">ssh root@192.168.1.1</div>
+        </div>
+        <div class="term-body red-theme">
+          <div id="output3"></div><span class="cursor red" id="cur3"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Status bar -->
+<div id="statusbar">
+  <div class="sbar-item active"><div class="sbar-dot"></div>CONNECTED</div>
+  <div class="sbar-item warn"  id="sb-cpu">CPU: 0%</div>
+  <div class="sbar-item active" id="sb-mem">MEM: 0 MB</div>
+  <div class="sbar-item active" id="sb-net">NET: ↑0 KB/s ↓0 KB/s</div>
+  <div class="sbar-item err"   id="sb-time"></div>
+  <div class="sbar-item" id="sb-ip">IP: 192.168.1.105</div>
+</div>
+
+<script>
+// ─── Matrix rain de fondo ────────────────────────────────────────────────────
+(function(){
+  const canvas = document.getElementById('matrix-bg');
+  const ctx = canvas.getContext('2d');
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  const cols = Math.floor(canvas.width / 18);
+  const drops = Array(cols).fill(1);
+  const chars = 'アイウエオカキクケコ01アBCDEFGHIJKLMN0123456789ABCDEF<>/{}[]';
+  function draw(){
+    ctx.fillStyle='rgba(0,0,0,0.05)';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='#00ff41';
+    ctx.font='14px monospace';
+    for(let i=0;i<drops.length;i++){
+      const c=chars[Math.floor(Math.random()*chars.length)];
+      ctx.fillText(c, i*18, drops[i]*18);
+      if(drops[i]*18>canvas.height && Math.random()>0.975) drops[i]=0;
+      drops[i]++;
+    }
+  }
+  setInterval(draw,50);
+  window.addEventListener('resize',()=>{
+    canvas.width=window.innerWidth;
+    canvas.height=window.innerHeight;
+  });
+})();
+
+// ─── Banco de líneas de terminal ─────────────────────────────────────────────
+const CMD_LINES = [
+  { t:'prompt', text:'Microsoft Windows [Version 10.0.22631.3880]' },
+  { t:'prompt', text:'(c) Microsoft Corporation. All rights reserved.\r\n' },
+  { t:'cmd',    text:'C:\\Users\\Admin>' },
+  { t:'input',  text:'systeminfo | findstr /B /C:"OS"', pause:400 },
+  { t:'output', text:'OS Name:      Microsoft Windows 11 Pro' },
+  { t:'output', text:'OS Version:   10.0.22631 N/A Build 22631\r\n' },
+  { t:'cmd',    text:'C:\\Users\\Admin>' },
+  { t:'input',  text:'netstat -an | findstr ESTABLISHED', pause:300 },
+  { t:'output', text:'  TCP  192.168.1.105:49721  13.107.42.16:443   ESTABLISHED' },
+  { t:'output', text:'  TCP  192.168.1.105:49734  52.96.88.162:443   ESTABLISHED' },
+  { t:'output', text:'  TCP  192.168.1.105:49802  34.120.177.193:443 ESTABLISHED\r\n' },
+  { t:'cmd',    text:'C:\\Users\\Admin>' },
+  { t:'input',  text:'ipconfig /all', pause:200 },
+  { t:'output', text:'Windows IP Configuration\r\n' },
+  { t:'output', text:'Ethernet adapter Local Area Connection:' },
+  { t:'output', text:'   IPv4 Address. . . . . . . . : 192.168.1.105' },
+  { t:'output', text:'   Subnet Mask . . . . . . . . : 255.255.255.0' },
+  { t:'output', text:'   Default Gateway . . . . . . : 192.168.1.1\r\n' },
+  { t:'cmd',    text:'C:\\Users\\Admin>' },
+  { t:'input',  text:'ping 8.8.8.8 -n 4', pause:500 },
+  { t:'output', text:'Pinging 8.8.8.8 with 32 bytes of data:' },
+  { t:'output', text:'Reply from 8.8.8.8: bytes=32 time=14ms TTL=118' },
+  { t:'output', text:'Reply from 8.8.8.8: bytes=32 time=12ms TTL=118' },
+  { t:'output', text:'Reply from 8.8.8.8: bytes=32 time=13ms TTL=118' },
+  { t:'output', text:'Reply from 8.8.8.8: bytes=32 time=11ms TTL=118\r\n' },
+  { t:'output', text:'Ping statistics for 8.8.8.8:' },
+  { t:'output', text:'    Packets: Sent=4, Received=4, Lost=0 (0% loss)' },
+  { t:'output', text:'Approximate round trip times in milli-seconds:' },
+  { t:'output', text:'    Minimum=11ms, Maximum=14ms, Average=12ms\r\n' },
+  { t:'cmd',    text:'C:\\Users\\Admin>' },
+  { t:'input',  text:'dir C:\\Windows\\System32 /b | findstr .exe | sort', pause:300 },
+  { t:'output', text:'ARP.EXE' },
+  { t:'output', text:'attrib.exe' },
+  { t:'output', text:'bcdedit.exe' },
+  { t:'output', text:'certutil.exe' },
+  { t:'output', text:'cmd.exe' },
+  { t:'output', text:'diskpart.exe' },
+  { t:'output', text:'dism.exe' },
+  { t:'output', text:'eventvwr.exe' },
+  { t:'output', text:'mmc.exe' },
+  { t:'output', text:'msiexec.exe' },
+  { t:'output', text:'net.exe\r\n' },
+  { t:'cmd',    text:'C:\\Users\\Admin>' },
+  { t:'input',  text:'wmic cpu get Name,NumberOfCores,MaxClockSpeed', pause:400 },
+  { t:'output', text:'Name                                  Cores  MaxClockSpeed' },
+  { t:'output', text:'Intel(R) Core(TM) i7-12700K @ 3.60GHz   12    5000\r\n' },
+  { t:'cmd',    text:'C:\\Users\\Admin>' },
+  { t:'input',  text:'tasklist /fo table /fi "STATUS eq running"', pause:350 },
+  { t:'output', text:'Image Name           PID  Session    Mem Usage' },
+  { t:'output', text:'==================== ==== ========== ==========' },
+  { t:'output', text:'System Idle Process    0  Services       8 K' },
+  { t:'output', text:'System                 4  Services   1,284 K' },
+  { t:'output', text:'svchost.exe         1024  Services  18,432 K' },
+  { t:'output', text:'explorer.exe        3912  Console   72,660 K' },
+  { t:'output', text:'chrome.exe          5124  Console  312,488 K\r\n' },
+  { t:'cmd',    text:'C:\\Users\\Admin>' },
+  { t:'input',  text:'net user administrator', pause:250 },
+  { t:'output', text:'User name                Administrator' },
+  { t:'output', text:'Full Name' },
+  { t:'output', text:'Account active               Yes' },
+  { t:'output', text:'Account expires              Never' },
+  { t:'output', text:'Password last set            12/01/2024 08:23:14' },
+  { t:'output', text:'Password expires             Never\r\n' },
+  { t:'cmd',    text:'C:\\Users\\Admin>' },
+  { t:'input',  text:'echo Scanning network...', pause:200 },
+  { t:'output', text:'Scanning network...\r\n' },
+  { t:'cmd',    text:'C:\\Users\\Admin>' },
+  { t:'input',  text:'for /L %i in (1,1,20) do @ping -n 1 192.168.1.%i >nul && echo 192.168.1.%i is UP', pause:600 },
+  { t:'output', text:'192.168.1.1 is UP' },
+  { t:'output', text:'192.168.1.105 is UP' },
+  { t:'output', text:'192.168.1.110 is UP' },
+  { t:'output', text:'192.168.1.118 is UP\r\n' },
+  { t:'cmd',    text:'C:\\Users\\Admin>' },
+  { t:'input',  text:'cls', pause:100 },
+  { t:'clear',  text:'' },
+];
+
+const PS_LINES = [
+  { t:'prompt', text:'Windows PowerShell' },
+  { t:'prompt', text:'Copyright (C) Microsoft Corporation.\r\n' },
+  { t:'cmd',    text:'PS C:\\> ' },
+  { t:'input',  text:'Get-Process | Sort CPU -Desc | Select -First 8', pause:300 },
+  { t:'output', text:' NPM(K)  PM(M)  WS(M)  CPU(s) Id  ProcessName' },
+  { t:'output', text:' ------  -----  -----  ------ --  -----------' },
+  { t:'output', text:'    142  312.4  298.6  842.3  5124 chrome' },
+  { t:'output', text:'     88  124.1   98.2  201.5  3912 explorer' },
+  { t:'output', text:'     34   45.2   38.7   88.1  1024 svchost\r\n' },
+  { t:'cmd',    text:'PS C:\\> ' },
+  { t:'input',  text:'Get-NetAdapter | Select Name,Status,LinkSpeed', pause:250 },
+  { t:'output', text:'Name      Status  LinkSpeed' },
+  { t:'output', text:'----      ------  ---------' },
+  { t:'output', text:'Ethernet  Up      1 Gbps' },
+  { t:'output', text:'Wi-Fi     Up      433.3 Mbps\r\n' },
+  { t:'cmd',    text:'PS C:\\> ' },
+  { t:'input',  text:'Invoke-WebRequest https://api.ipify.org | Select Content', pause:500 },
+  { t:'output', text:'Content' },
+  { t:'output', text:'-------' },
+  { t:'output', text:'181.78.18.126\r\n' },
+  { t:'cmd',    text:'PS C:\\> ' },
+  { t:'input',  text:'Get-WmiObject Win32_OperatingSystem | Select FreePhysicalMemory', pause:300 },
+  { t:'output', text:'FreePhysicalMemory' },
+  { t:'output', text:'------------------' },
+  { t:'output', text:'       8388608\r\n' },
+  { t:'cmd',    text:'PS C:\\> ' },
+  { t:'input',  text:'Test-NetConnection 8.8.8.8 -Port 53', pause:400 },
+  { t:'output', text:'ComputerName     : 8.8.8.8' },
+  { t:'output', text:'RemoteAddress    : 8.8.8.8' },
+  { t:'output', text:'RemotePort       : 53' },
+  { t:'output', text:'TcpTestSucceeded : True\r\n' },
+  { t:'cmd',    text:'PS C:\\> ' },
+  { t:'input',  text:'clear', pause:100 },
+  { t:'clear',  text:'' },
+];
+
+const SSH_LINES = [
+  { t:'prompt', text:'Last login: Mon Mar 9 08:14:22 2026\r\n' },
+  { t:'cmd',    text:'root@MikroTik:~# ' },
+  { t:'input',  text:'ip address show', pause:250 },
+  { t:'output', text:'1: lo: <LOOPBACK,UP> mtu 65536' },
+  { t:'output', text:'   inet 127.0.0.1/8 scope host lo' },
+  { t:'output', text:'2: ether1: <BROADCAST,UP> mtu 1500' },
+  { t:'output', text:'   inet 192.168.1.1/24 brd 192.168.1.255\r\n' },
+  { t:'cmd',    text:'root@MikroTik:~# ' },
+  { t:'input',  text:'/ip route print', pause:300 },
+  { t:'output', text:'Flags: X-disabled, A-active, D-dynamic' },
+  { t:'output', text:'0 A S  0.0.0.0/0 via 181.78.18.1' },
+  { t:'output', text:'1 A DC 192.168.1.0/24 dev ether1\r\n' },
+  { t:'cmd',    text:'root@MikroTik:~# ' },
+  { t:'input',  text:'/interface monitor-traffic ether1 once', pause:350 },
+  { t:'output', text:'name:     ether1' },
+  { t:'output', text:'rx-bits-per-second:  24.8Mbps' },
+  { t:'output', text:'tx-bits-per-second:   8.2Mbps\r\n' },
+  { t:'cmd',    text:'root@MikroTik:~# ' },
+  { t:'input',  text:'uptime', pause:150 },
+  { t:'output', text:'42 days, 6:14:08\r\n' },
+  { t:'cmd',    text:'root@MikroTik:~# ' },
+  { t:'input',  text:'df -h', pause:200 },
+  { t:'output', text:'Filesystem   Size  Used Avail Use% Mounted on' },
+  { t:'output', text:'/dev/sda1     50G   12G   36G  25% /' },
+  { t:'output', text:'tmpfs        7.8G  1.2G  6.6G  16% /run\r\n' },
+  { t:'cmd',    text:'root@MikroTik:~# ' },
+  { t:'input',  text:'clear', pause:100 },
+  { t:'clear',  text:'' },
+];
+
+// ─── Motor de escritura ───────────────────────────────────────────────────────
+class TerminalWriter {
+  constructor(el, lines, color) {
+    this.el = el;
+    this.lines = lines;
+    this.color = color;
+    this.lineIdx = 0;
+    this.charIdx = 0;
+    this.content = '';
+    this.maxLines = 28;
+    this.waiting = false;
+    this.waitUntil = 0;
+    this.typing = false;
+    this.typingLine = '';
+    this.typingIdx = 0;
+    this.typingSpeed = 28; // ms por caracter
+    this.lastChar = 0;
+  }
+
+  tick(now) {
+    if (this.waiting) {
+      if (now < this.waitUntil) return;
+      this.waiting = false;
+    }
+
+    if (this.typing) {
+      if (now - this.lastChar < this.typingSpeed) return;
+      this.lastChar = now;
+      // Agregar siguiente caracter
+      this.content += this.typingLine[this.typingIdx];
+      this.typingIdx++;
+      this.el.textContent = this.content;
+      this.scrollBottom();
+      if (this.typingIdx >= this.typingLine.length) {
+        this.typing = false;
+        this.content += '\n';
+        this.lineIdx++;
+        this.waiting = true;
+        this.waitUntil = now + (this.lines[(this.lineIdx-1) % this.lines.length].pause || 60);
+      }
+      return;
+    }
+
+    let line = this.lines[this.lineIdx % this.lines.length];
+
+    if (line.t === 'clear') {
+      this.content = '';
+      this.el.textContent = '';
+      this.lineIdx++;
+      this.waiting = true;
+      this.waitUntil = now + 400;
+      return;
+    }
+
+    if (line.t === 'input') {
+      // Mostrar prompt anterior primero (ya está), ahora typear el comando
+      this.typingLine = line.text;
+      this.typingIdx = 0;
+      this.typing = true;
+      this.typingSpeed = 30 + Math.random()*40;
+      this.lastChar = now;
+      return;
+    }
+
+    // prompt / cmd / output: imprimir instantáneo con pequeña pausa
+    this.content += line.text + '\n';
+    // Limitar líneas
+    let lineArr = this.content.split('\n');
+    if (lineArr.length > this.maxLines) {
+      lineArr = lineArr.slice(lineArr.length - this.maxLines);
+      this.content = lineArr.join('\n');
+    }
+    this.el.textContent = this.content;
+    this.scrollBottom();
+    this.lineIdx++;
+    this.waiting = true;
+    this.waitUntil = now + (line.t === 'output' ? 35 : line.t === 'prompt' ? 80 : 20);
+  }
+
+  scrollBottom() {
+    // noop — overflow hidden, el scroll no aplica
+  }
+}
+
+const w1 = new TerminalWriter(document.getElementById('output'),  CMD_LINES, 'green');
+const w2 = new TerminalWriter(document.getElementById('output2'), PS_LINES,  'blue');
+const w3 = new TerminalWriter(document.getElementById('output3'), SSH_LINES, 'red');
+
+// Desfase inicial para que no estén sincronizados
+w2.lineIdx = 8;
+w3.lineIdx = 4;
+
+function loop(now) {
+  w1.tick(now);
+  w2.tick(now);
+  w3.tick(now);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// ─── Status bar dinámica ──────────────────────────────────────────────────────
+function updateStatus() {
+  let cpu  = (30 + Math.random()*45).toFixed(1);
+  let mem  = (3200 + Math.floor(Math.random()*800));
+  let up   = (50 + Math.floor(Math.random()*200));
+  let down = (200 + Math.floor(Math.random()*800));
+  let d    = new Date();
+  let ts   = d.toLocaleTimeString('en-US',{hour12:false}) + '.' + String(d.getMilliseconds()).padStart(3,'0');
+
+  document.getElementById('sb-cpu').textContent  = `CPU: ${cpu}%`;
+  document.getElementById('sb-mem').textContent  = `MEM: ${mem} MB`;
+  document.getElementById('sb-net').textContent  = `NET: ↑${up} KB/s ↓${down} KB/s`;
+  document.getElementById('sb-time').textContent = ts;
+}
+setInterval(updateStatus, 800);
+updateStatus();
+</script>
+</body>
+</html>
